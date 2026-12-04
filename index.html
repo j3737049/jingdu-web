@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>靜讀</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-theme="night">
+<main id="shelf" class="view">
+  <header class="shelfbar">
+    <button id="btnHomeSettings" class="ico" aria-label="設定"></button>
+    <button id="btnAdd" class="ico" aria-label="匯入"></button>
+  </header>
+  <h1>書架</h1>
+  <ul id="books"></ul>
+  <div id="empty" hidden>
+    <p>書架是空的</p>
+    <p class="hint">按右上角「＋」匯入 txt 或 zip，也可以直接把檔案拖進視窗。</p>
+    <button id="btnEmptyImport" class="textbtn">匯入檔案</button>
+  </div>
+</main>
+
+<section id="reader" class="view" hidden>
+  <div id="titleStrip"></div>
+  <header id="topbar" class="bar top">
+    <button id="btnBack" class="ico" aria-label="返回"></button>
+    <div id="bookTitle"></div>
+    <button id="btnSpeak" class="ico" aria-label="朗讀"></button>
+    <button id="btnToc" class="ico" aria-label="目錄與書籤"></button>
+    <button id="btnSettings" class="ico" aria-label="閱讀設定"></button>
+  </header>
+  <div id="content"></div>
+  <div id="footer"></div>
+  <footer id="bottombar" class="bar bottom">
+    <div id="progressRow" class="row">
+      <input id="progress" type="range" min="0" max="1000" value="0">
+      <span id="percent">0%</span>
+    </div>
+    <div id="speedRow" class="row" hidden>
+      <input id="speed" type="range" min="0.6" max="2" step="0.1" value="1">
+      <span id="speedText">1.0x</span>
+      <button id="btnStop" class="ico" aria-label="結束朗讀"></button>
+    </div>
+  </footer>
+</section>
+
+<div id="sheetWrap" hidden>
+  <div id="sheetBack"></div>
+  <div id="sheet" role="dialog">
+    <div class="sheethead"><div id="sheetTitle"></div><button id="sheetClose">完成</button></div>
+    <div id="sheetBody"></div>
+  </div>
+</div>
+<div id="menu" hidden></div>
+<div id="toast" hidden></div>
+<div id="dropHint" hidden>放開即可匯入</div>
+<input id="fileIn" type="file" multiple accept=".txt,.zip,.json,text/plain,application/zip" hidden>
+<script src="app.js"></script>
+</body>
+</html>
