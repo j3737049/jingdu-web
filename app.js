@@ -374,8 +374,10 @@ function updateChrome() {
   $('#btnToc').hidden = !showBars;
   $('#speed').value = settings.rate; $('#speedText').textContent = settings.rate.toFixed(1) + 'x';
   document.body.classList.toggle('session', session);
-  const sp = $('#btnSpeak'), want = speaking ? 'pause' : 'headphones';
-  if (sp.dataset.ic !== want) { sp.dataset.ic = want; sp.innerHTML = icon(want); sp.setAttribute('aria-label', speaking ? '暫停朗讀' : '開始朗讀'); }
+  // 右緣中間的朗讀鈕（與左邊的目錄鈕對稱）：朗讀中是暫停，暫停中換成停止
+  const sp = $('#btnSpeak'), want = p ? 'stop' : speaking ? 'pause' : 'headphones';
+  sp.hidden = !showBars;
+  if (sp.dataset.ic !== want) { sp.dataset.ic = want; sp.innerHTML = icon(want); sp.setAttribute('aria-label', p ? '結束朗讀' : speaking ? '暫停朗讀' : '開始朗讀'); }
 }
 function saveProgressSoon() {
   clearTimeout(saveTimer);
@@ -776,14 +778,17 @@ function stopSpeechSilently() { keepAudioStop(); sessionEndedAt = Date.now(); sp
 function stopSpeech() { stopSpeechSilently(); updateChrome(); }
 function endSpeech() { stopSpeechSilently(); showBars = false; updateChrome(); toast('已停止朗讀'); }
 function finishBook() { stopSpeechSilently(); showBars = false; updateChrome(); toast('朗讀完畢'); }
-$('#btnSpeak').onclick = () => { if (speaking) { pauseSpeech(); showBars = true; updateChrome(); } else startFromView(); };
-$('#btnStop').onclick = () => endSpeech();
+$('#btnSpeak').onclick = () => {
+  if (paused()) endSpeech();
+  else if (speaking) { pauseSpeech(); showBars = true; updateChrome(); }
+  else startFromView();
+};
 addEventListener('pagehide', () => { if (synth) synth.cancel(); });
 
 /* ========== 啟動 ========== */
 async function init() {
   setIcon('#btnHomeSettings', 'gear'); setIcon('#btnAdd', 'plus'); setIcon('#btnBack', 'back'); setIcon('#btnSpeak', 'headphones');
-  setIcon('#btnToc', 'list'); setIcon('#btnSettings', 'gear'); setIcon('#btnStop', 'stop');
+  setIcon('#btnToc', 'list'); setIcon('#btnSettings', 'gear');
   tickClock(); setInterval(tickClock, 15000); initBattery();
   applyTheme(); db = await openDB(); await loadBooks(); renderShelf();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
