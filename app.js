@@ -415,7 +415,7 @@ function relayout() {
     c.style.columnWidth = c.clientWidth + 'px'; c.style.height = c.parentElement.clientHeight - 64 + 'px';
     c.style.setProperty('--px', Math.max(18, Math.floor((c.clientWidth - 760) / 2)) + 'px');
     winStart = Math.max(0, cur.index - 40); winEnd = Math.min(cur.paras.length, winStart + WIN + 40);
-    c.innerHTML = paraHTML(0, winStart, winEnd); requestAnimationFrame(() => { gotoPara(cur.index, true); updateChrome(); });
+    c.innerHTML = paraHTML(0, winStart, winEnd); requestAnimationFrame(() => { gotoPara(cur.index, true, true); updateChrome(); });
   } else {
     c.style.columnWidth = ''; c.style.height = '';
     c.innerHTML = paraHTML(0, 0, cur.paras.length);
@@ -439,19 +439,23 @@ function onScroll() {
 
 /* 翻頁模式 */
 const pageW = () => content().clientWidth;
-function gotoPara(i, instant) {
+function gotoPara(i, instant, keep = false) {   // keep：只翻到該頁，不重新推算目前段落（重排時用，避免進度被往後推）
   const c = content();
   if (i < winStart || i >= winEnd) {
     winStart = Math.max(0, i - 40); winEnd = Math.min(cur.paras.length, winStart + WIN + 40);
     c.innerHTML = paraHTML(0, winStart, winEnd); paintSpeech();
   }
   const p = pEl(i); if (!p) return;
-  c.scrollLeft = Math.floor(p.offsetLeft / pageW()) * pageW(); pagedSync();
+  c.scrollLeft = Math.floor(p.offsetLeft / pageW()) * pageW();
+  if (keep) { cur.index = i; updateChrome(); } else pagedSync();
 }
+/** 目前這一頁最上面的段落：從上一頁延續過來的段落優先，否則是本頁第一個開頭的段落 */
 function pagedCurrent() {
-  const c = content(), ps = c.querySelectorAll('p'); let lo = 0, hi = ps.length - 1, ans = 0; const x = c.scrollLeft + 1;
-  while (lo <= hi) { const m = (lo + hi) >> 1; if (ps[m].offsetLeft <= x) { ans = m; lo = m + 1; } else hi = m - 1; }
-  return ps.length ? +ps[ans].dataset.i : 0;
+  const c = content(), ps = c.querySelectorAll('p'); if (!ps.length) return 0;
+  const x = c.scrollLeft - 1; let lo = 0, hi = ps.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (ps[m].offsetLeft >= x) hi = m; else lo = m + 1; }   // 第一個起點在本頁之後的段落
+  if (lo > 0 && ps[lo - 1].getBoundingClientRect().right > c.getBoundingClientRect().left + 4) return +ps[lo - 1].dataset.i;
+  return +ps[Math.min(lo, ps.length - 1)].dataset.i;
 }
 function pagedSync() {
   const c = content(); let i = pagedCurrent();
@@ -563,7 +567,23 @@ $('#progress').oninput = e => {
   if (settings.mode === 'paged') gotoPara(i, true); else scrollToPara(i);
   setIndex(i);
 };
-addEventListener('resize', () => { if (cur.id && !$('#reader').hidden) { const i = cur.index; relayout(); } });
+/* 拉動視窗：不重建內容，只重算分頁並停在原本的段落；每 ~100ms 更新一次，放開後再補一次 */
+function reflow() {
+  if (!cur.id || $('#reader').hidden) return;
+  const c = content();
+  if (settings.mode === 'paged') {
+    c.style.columnWidth = c.clientWidth + 'px'; c.style.height = c.parentElement.clientHeight - 64 + 'px';
+    c.style.setProperty('--px', Math.max(18, Math.floor((c.clientWidth - 760) / 2)) + 'px');
+    gotoPara(cur.index, true, true);
+  } else scrollToPara(cur.index);
+}
+let rzLast = 0, rzTimer;
+addEventListener('resize', () => {
+  if (!cur.id || $('#reader').hidden) return;
+  clearTimeout(rzTimer); const now = Date.now();
+  if (now - rzLast > 100) { rzLast = now; reflow(); }
+  rzTimer = setTimeout(() => { rzLast = Date.now(); reflow(); }, 120);
+});
 /* 桌面獨立視窗（Edge／Chrome 的 App 模式）：視窗被拉得比下限窄或矮時，自動撐回下限 */
 const MIN_W = 420, MIN_H = 520;
 let minTimer;
