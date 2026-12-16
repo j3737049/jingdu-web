@@ -1,5 +1,8 @@
 @echo off
 setlocal
+rem Window size in pixels (width,height). Edit these two numbers to change it.
+set "W=520"
+set "H=900"
 set "PAGE=%~dp0index.html"
 set "URL=file:///%PAGE:\=/%"
 
@@ -20,5 +23,5 @@ pause
 exit /b 1
 
 :run
-start "" "%EDGE%" --app="%URL%"
+start "" "%EDGE%" --app="%URL%" --window-size=%W%,%H%
 exit /b 0

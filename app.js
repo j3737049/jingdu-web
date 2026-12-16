@@ -564,6 +564,17 @@ $('#progress').oninput = e => {
   setIndex(i);
 };
 addEventListener('resize', () => { if (cur.id && !$('#reader').hidden) { const i = cur.index; relayout(); } });
+/* 桌面獨立視窗（Edge／Chrome 的 App 模式）：視窗被拉得比下限窄或矮時，自動撐回下限 */
+const MIN_W = 420, MIN_H = 520;
+let minTimer;
+addEventListener('resize', () => {
+  if (/Mobi|Android|iP(hone|ad|od)/.test(navigator.userAgent) || !matchMedia('(display-mode: standalone)').matches) return;
+  clearTimeout(minTimer);
+  minTimer = setTimeout(() => {
+    if (innerWidth >= MIN_W && innerHeight >= MIN_H) return;
+    try { resizeTo(Math.max(outerWidth, MIN_W + outerWidth - innerWidth), Math.max(outerHeight, MIN_H + outerHeight - innerHeight)); } catch (e) { /* 不允許調整就算了 */ }
+  }, 200);
+});
 addEventListener('keydown', e => {
   if (e.target.matches('input[type=text],input[type=search],select')) return;
   if (e.key === 'Escape') { if (sheetOpen()) closeSheet(); else if (cur.id) $('#btnBack').click(); return; }
