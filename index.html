@@ -26,15 +26,15 @@
 </main>
 
 <section id="reader" class="view" hidden>
-  <div id="titleStrip"></div>
+  <div id="titleStrip"><span id="stripTitle"></span><span id="battery"></span></div>
   <header id="topbar" class="bar top">
     <button id="btnBack" class="ico" aria-label="返回"></button>
     <div id="bookTitle"></div>
-    <button id="btnToc" class="ico" aria-label="目錄與書籤"></button>
     <button id="btnSettings" class="ico" aria-label="閱讀設定"></button>
   </header>
+  <button id="btnToc" class="edge" aria-label="目錄與書籤"></button>
   <div id="content"></div>
-  <div id="footer"></div>
+  <div id="footer"><span id="clock"></span><span id="fchap"></span><span id="fpct"></span></div>
   <footer id="bottombar" class="bar bottom">
     <div id="progressRow" class="row">
       <input id="progress" type="range" min="0" max="1000" value="0">

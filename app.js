@@ -23,6 +23,7 @@ const ICONS = {
   folder: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>',
   up: '<path d="M12 4v12M7 9l5-5 5 5M5 20h14"/>',
   down: '<path d="M12 16V4M7 11l5 5 5-5M5 20h14"/>',
+  bolt: '<path class="f" d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
   pause: '<rect class="f" x="6" y="5" width="4" height="14" rx="1"/><rect class="f" x="14" y="5" width="4" height="14" rx="1"/>',
   check: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
 };
@@ -45,8 +46,10 @@ function toast(msg, ms = 1500, ok = false) {
 }
 
 /* ========== 設定 ========== */
-const defaults = { fontSize: 20, lineSpacing: 8, theme: 'night', mode: 'scroll', voice: '', rate: 1 };
-const settings = { ...defaults, ...JSON.parse(localStorage.getItem('jd-settings') || '{}') };
+const defaults = { fontSize: 20, lineSpacing: 8, theme: 'night', mode: 'paged', voice: '', rate: 1, ver: 2 };
+const savedSettings = JSON.parse(localStorage.getItem('jd-settings') || '{}');
+if ((savedSettings.ver || 0) < 2) { savedSettings.mode = 'paged'; savedSettings.ver = 2; }   // 預設改為左右翻頁（舊設定只升級一次）
+const settings = { ...defaults, ...savedSettings };
 const saveSettings = () => localStorage.setItem('jd-settings', JSON.stringify(settings));
 function applyTheme() { document.body.dataset.theme = settings.theme; }
 function applyTypography() {
@@ -338,6 +341,24 @@ let saveTimer;
 
 const paused = () => session && !speaking;
 function percentText() { const n = cur.paras.length; return n > 1 ? Math.floor(Math.min(1, cur.index / (n - 1)) * 100) + '%' : '0%'; }
+/** 目前所在章節（最後一個起點不超過目前段落的章節），找不到回傳 -1 */
+function chapterAt(i) {
+  const cs = cur.chapters; let lo = 0, hi = cs.length - 1, ans = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (cs[m].id <= i) { ans = m; lo = m + 1; } else hi = m - 1; }
+  return ans;
+}
+const pad2 = n => String(n).padStart(2, '0');
+function tickClock() { const d = new Date(); $('#clock').textContent = pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+function initBattery() {
+  if (!navigator.getBattery) return;
+  navigator.getBattery().then(b => {
+    const show = () => {
+      const desktop = b.level === 1 && b.charging && b.chargingTime === 0 && b.dischargingTime === Infinity;   // 沒有電池的桌機
+      $('#battery').innerHTML = desktop ? '' : (b.charging ? icon('bolt') : '') + Math.round(b.level * 100) + '%';
+    };
+    show(); ['levelchange', 'chargingchange'].forEach(ev => b.addEventListener(ev, show));
+  }).catch(() => {});
+}
 function updateChrome() {
   const p = paused();
   $('#topbar').hidden = !(showBars && !p);
@@ -348,7 +369,9 @@ function updateChrome() {
   const n = cur.paras.length;
   $('#progress').value = n > 1 ? Math.round(cur.index / (n - 1) * 1000) : 0;
   $('#percent').textContent = percentText();
-  $('#footer').textContent = percentText();
+  const k = chapterAt(cur.index); $('#fchap').textContent = k >= 0 ? cur.chapters[k].title : '';
+  $('#fpct').textContent = percentText();
+  $('#btnToc').hidden = !showBars;
   $('#speed').value = settings.rate; $('#speedText').textContent = settings.rate.toFixed(1) + 'x';
   document.body.classList.toggle('session', session);
   const sp = $('#btnSpeak'), want = speaking ? 'pause' : 'headphones';
@@ -366,7 +389,7 @@ function setIndex(i, save = true) { cur.index = Math.max(0, Math.min(cur.paras.l
 async function openReader(id) {
   const b = books.find(x => x.id === id); const t = await dbGet('texts', id); if (!b || !t) return;
   Object.assign(cur, { id, paras: t.paras, index: Math.min(b.progress, t.paras.length - 1), chapters: findChapters(t.paras) });
-  $('#bookTitle').textContent = b.title; $('#titleStrip').textContent = b.title;
+  $('#bookTitle').textContent = b.title; $('#stripTitle').textContent = b.title;
   $('#shelf').hidden = true; $('#reader').hidden = false;
   showBars = false; session = false; speaking = false;
   relayout(); history.pushState({ reader: true }, '');
@@ -761,6 +784,7 @@ addEventListener('pagehide', () => { if (synth) synth.cancel(); });
 async function init() {
   setIcon('#btnHomeSettings', 'gear'); setIcon('#btnAdd', 'plus'); setIcon('#btnBack', 'back'); setIcon('#btnSpeak', 'headphones');
   setIcon('#btnToc', 'list'); setIcon('#btnSettings', 'gear'); setIcon('#btnStop', 'stop');
+  tickClock(); setInterval(tickClock, 15000); initBattery();
   applyTheme(); db = await openDB(); await loadBooks(); renderShelf();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
