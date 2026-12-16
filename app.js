@@ -23,6 +23,8 @@ const ICONS = {
   folder: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>',
   up: '<path d="M12 4v12M7 9l5-5 5 5M5 20h14"/>',
   down: '<path d="M12 16V4M7 11l5 5 5-5M5 20h14"/>',
+  pause: '<rect class="f" x="6" y="5" width="4" height="14" rx="1"/><rect class="f" x="14" y="5" width="4" height="14" rx="1"/>',
+  check: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
 };
 const icon = n => `<svg viewBox="0 0 24 24">${ICONS[n]}</svg>`;
 const setIcon = (sel, n) => { $(sel).innerHTML = icon(n); };
@@ -30,9 +32,16 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); })).toUpperCase();
 
 let toastTimer;
-function toast(msg) {
-  const t = $('#toast'); t.textContent = msg; t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 1500);
+/** 一般提示是一顆小膠囊；ok 為 true 時是「打勾標題 + 說明文字」的成功提示（說明可長、會自動換行）。 */
+function toast(msg, ms = 1500, ok = false) {
+  const t = $('#toast'); t.textContent = ''; t.classList.toggle('ok', ok);
+  if (ok) {
+    const nl = msg.indexOf('\n'); const head = nl >= 0 ? msg.slice(0, nl) : msg;
+    const h = el('div', { class: 'tt' }); h.innerHTML = icon('check'); h.append(head); t.append(h);
+    if (nl >= 0) t.append(el('div', { class: 'tb', text: msg.slice(nl + 1) }));
+  } else t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms);
 }
 
 /* ========== 設定 ========== */
@@ -171,22 +180,29 @@ async function importBackup(json) {
   return added;
 }
 async function importFiles(files) {
-  let added = 0, failed = [];
+  const titles = []; let restored = false, failed = [];
   for (const f of files) {
     try {
       const buf = await f.arrayBuffer(); const ext = f.name.split('.').pop().toLowerCase();
-      if (ext === 'json') { added += await importBackup(new TextDecoder().decode(buf)); }
+      if (ext === 'json') { await importBackup(new TextDecoder().decode(buf)); restored = true; }
       else if (ext === 'zip') {
         let n = 0;
-        for (const e of await unzipTexts(buf)) if (await addBook(e.name, decodeText(e.data))) n++;
-        if (!n) failed.push(f.name); added += n;
+        for (const e of await unzipTexts(buf)) if (await addBook(e.name, decodeText(e.data))) { n++; titles.push(e.name); }
+        if (!n) failed.push(f.name);
       } else {
-        if (await addBook(f.name.replace(/\.[^.]+$/, ''), decodeText(buf))) added++; else failed.push(f.name);
+        const title = f.name.replace(/\.[^.]+$/, '');
+        if (await addBook(title, decodeText(buf))) titles.push(title); else failed.push(f.name);
       }
     } catch (e) { failed.push(f.name); }
   }
   renderShelf();
-  if (failed.length) toast('無法匯入：' + failed.join('、')); else if (added) toast(`已匯入 ${added} 本`); else toast('沒有新增的書');
+  if (failed.length) { toast('無法匯入：' + failed.join('、'), 2500); return; }
+  const n = titles.length;
+  if (n) toast('匯入成功\n' + titles.slice(0, 6).join('，') + (n > 6 ? `…等共 ${n} 本` : ''), 2000, true);
+  else if (restored) toast('還原成功', 2000, true);
+  else { toast('沒有新增的書'); return; }
+  // 成功後回到書架列表
+  closeSheet(); if (cur.id) $('#btnBack').click();
 }
 async function exportBackup() {
   const texts = {};
@@ -335,6 +351,8 @@ function updateChrome() {
   $('#footer').textContent = percentText();
   $('#speed').value = settings.rate; $('#speedText').textContent = settings.rate.toFixed(1) + 'x';
   document.body.classList.toggle('session', session);
+  const sp = $('#btnSpeak'), want = speaking ? 'pause' : 'headphones';
+  if (sp.dataset.ic !== want) { sp.dataset.ic = want; sp.innerHTML = icon(want); sp.setAttribute('aria-label', speaking ? '暫停朗讀' : '開始朗讀'); }
 }
 function saveProgressSoon() {
   clearTimeout(saveTimer);
@@ -542,6 +560,35 @@ async function toggleBookmark() {
   else { b.bookmarks.push({ id: uuid(), paragraph: i, snippet: Array.from(cur.paras[i]).slice(0, 30).join(''), date: Date.now() }); toast('已加入書籤'); }
   await dbPut('books', b);
 }
+/** 章節列表：只畫看得到的那幾列（固定列高），幾千章也能立刻打開；上方可搜尋。 */
+function chapterList(curCh) {
+  const ROW = 48;
+  const all = cur.chapters.map((c, k) => ({ c, k, low: c.title.toLowerCase() }));
+  let data = all;
+  const input = el('input', { type: 'search', placeholder: '搜尋章節', style: 'width:100%;margin:8px 0' });
+  const rows = el('div', { class: 'vrows' }), spacer = el('div', { class: 'vspacer' }, rows), box = el('div', { class: 'vlist' }, spacer);
+  const none = el('div', { class: 'note', text: '找不到相符的章節' }); none.hidden = true;
+  const paint = () => {
+    const h = box.clientHeight || 480;
+    const a = Math.max(0, Math.floor(box.scrollTop / ROW) - 4), b = Math.min(data.length, a + Math.ceil(h / ROW) + 9);
+    rows.style.transform = `translateY(${a * ROW}px)`; rows.textContent = '';
+    for (let i = a; i < b; i++) {
+      const { c, k } = data[i];
+      rows.append(el('button', { class: 'item vrow' + (k === curCh ? ' now' : ''), onclick: () => jumpTo(c.id) },
+        el('span', { class: 'grow', text: c.title }), k === curCh ? el('span', { class: 'cur-mark', text: '目前' }) : ''));
+    }
+  };
+  let tick = false;
+  box.addEventListener('scroll', () => { if (tick) return; tick = true; requestAnimationFrame(() => { tick = false; paint(); }); });
+  const setData = d => { data = d; spacer.style.height = d.length * ROW + 'px'; none.hidden = d.length > 0; };
+  let t; input.oninput = () => {
+    clearTimeout(t); t = setTimeout(() => { const q = input.value.trim().toLowerCase(); setData(q ? all.filter(x => x.low.includes(q)) : all); box.scrollTop = 0; paint(); }, 150);
+  };
+  return {
+    node: el('div', {}, input, box, none),
+    init() { setData(all); const at = all.findIndex(x => x.k === curCh); box.scrollTop = at > 3 ? (at - 3) * ROW : 0; paint(); }
+  };
+}
 function openToc(tab = 'toc') {
   const b = books.find(x => x.id === cur.id); const wrap = el('div'); 
   const render = t => {
@@ -549,12 +596,9 @@ function openToc(tab = 'toc') {
     const tabs = el('div', { class: 'tabs' }, el('button', { text: '目錄', class: t === 'toc' ? 'on' : '', onclick: () => render('toc') }), el('button', { text: '書籤', class: t === 'bm' ? 'on' : '', onclick: () => render('bm') }));
     wrap.append(tabs); const sec = el('div', { class: 'sec' });
     if (t === 'toc') {
-      if (!cur.chapters.length) sec.append(el('div', { class: 'note', text: '沒有偵測到章節標題' }));
+      if (!cur.chapters.length) { sec.append(el('div', { class: 'note', text: '沒有偵測到章節標題' })); wrap.append(sec); return; }
       let curCh = -1; cur.chapters.forEach((c, k) => { if (c.id <= cur.index) curCh = k; });
-      cur.chapters.forEach((c, k) => {
-        const it = el('button', { class: 'item', onclick: () => jumpTo(c.id) }, el('span', { class: 'grow', text: c.title }), k === curCh ? el('span', { class: 'cur-mark', text: '目前' }) : '');
-        sec.append(it);
-      });
+      const vl = chapterList(curCh); wrap.append(vl.node); requestAnimationFrame(vl.init); return;
     } else {
       if (!b.bookmarks.length) sec.append(el('div', { class: 'note', text: '還沒有書籤' }));
       [...b.bookmarks].sort((x, y) => x.paragraph - y.paragraph).forEach(m => {
@@ -709,7 +753,7 @@ function stopSpeechSilently() { keepAudioStop(); sessionEndedAt = Date.now(); sp
 function stopSpeech() { stopSpeechSilently(); updateChrome(); }
 function endSpeech() { stopSpeechSilently(); showBars = false; updateChrome(); toast('已停止朗讀'); }
 function finishBook() { stopSpeechSilently(); showBars = false; updateChrome(); toast('朗讀完畢'); }
-$('#btnSpeak').onclick = () => startFromView();
+$('#btnSpeak').onclick = () => { if (speaking) { pauseSpeech(); showBars = true; updateChrome(); } else startFromView(); };
 $('#btnStop').onclick = () => endSpeech();
 addEventListener('pagehide', () => { if (synth) synth.cancel(); });
 

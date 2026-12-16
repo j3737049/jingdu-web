@@ -93,6 +93,18 @@ select,input[type=text],input[type=search]{background:#3a3a3c;color:#eee;border:
 #menu{position:fixed;z-index:30;background:#2c2c2e;border-radius:12px;padding:6px;min-width:170px;box-shadow:0 8px 30px rgba(0,0,0,.5)}
 #menu button{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border-radius:8px;text-align:left}
 #menu button:hover{background:#3a3a3c}
+.ico.big{width:44px;height:44px}
+.ico.big svg{width:30px;height:30px}
+.vlist{height:min(58vh,520px);overflow-y:auto;position:relative;background:var(--panel);border-radius:14px;-webkit-overflow-scrolling:touch}
+.vspacer{position:relative}
+.vrows{position:absolute;left:0;right:0;top:0}
+.vrow{height:48px;padding:0 14px}
+.vrow.now .grow{font-weight:600}
+#toast{width:max-content;max-width:min(300px,90vw)}
+#toast.ok{border-radius:22px;padding:16px 24px;text-align:center;font-size:16px}
+#toast .tt{display:flex;align-items:center;justify-content:center;gap:6px;font-size:18px;font-weight:600}
+#toast .tt svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#toast .tb{margin-top:8px;font-size:14px;font-weight:400;opacity:.75;line-height:1.5;overflow-wrap:anywhere}
 #toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:40;background:rgba(60,60,64,.85);
   backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:#fff;font-size:20px;font-weight:500;padding:16px 30px;border-radius:999px;pointer-events:none}
 #dropHint{position:fixed;inset:12px;z-index:50;border:2px dashed #888;border-radius:18px;background:rgba(0,0,0,.7);
