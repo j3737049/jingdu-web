@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 'v16.0.1';   // 每次改版要和 sw.js 的 CACHE 版號一起更新
+const APP_VERSION = 'v16.0.3';   // 每次改版要和 sw.js 的 CACHE 版號一起更新
 /* ========== 小工具 ========== */
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => {
@@ -726,13 +726,19 @@ function sentenceAround(text, pos) {
 let hlRange = null; // [para, from, to]
 function paintSpeech() {
   document.querySelectorAll('#content p.cur').forEach(p => p.classList.remove('cur'));
-  if (window.CSS && CSS.highlights) CSS.highlights.delete('tts');
+  document.querySelectorAll('#content .hl').forEach(d => d.remove());
   if (!session) return;
   const p = pEl(spIndex); if (!p) return; p.classList.add('cur');
-  if (window.CSS && CSS.highlights && hlRange && hlRange[0] === spIndex && p.firstChild) {
-    const r = new Range(), len = p.firstChild.length;
-    r.setStart(p.firstChild, Math.min(hlRange[1], len)); r.setEnd(p.firstChild, Math.min(hlRange[2], len));
-    CSS.highlights.set('tts', new Highlight(r));
+  // 用絕對定位的色塊當反白（不使用 CSS Highlight API：iPhone 上會畫錯位置，例如標到左下角的時間）
+  if (hlRange && hlRange[0] === spIndex && p.firstChild && p.firstChild.nodeType === 3) {
+    const t = p.firstChild, r = new Range(), len = t.length, c = content(), cr = c.getBoundingClientRect();
+    r.setStart(t, Math.min(hlRange[1], len)); r.setEnd(t, Math.min(hlRange[2], len));
+    for (const q of r.getClientRects()) {
+      if (q.width < 1) continue;
+      const d = document.createElement('div'); d.className = 'hl';
+      d.style.cssText = 'left:' + (q.left - cr.left + c.scrollLeft) + 'px;top:' + (q.top - cr.top + c.scrollTop - 2) + 'px;width:' + q.width + 'px;height:' + (q.height + 4) + 'px';
+      c.append(d);
+    }
   }
 }
 /** 目前唸到的那個字（段落 spIndex 的第 spPos 個字）在畫面上的矩形；取不到就用整段的矩形 */
@@ -793,37 +799,57 @@ function keepAudioStop() { clearTimeout(keepTimer); try { if (keepAudio) keepAud
 function keepAudioLater() { clearTimeout(keepTimer); keepTimer = setTimeout(keepAudioStop, 60000); }
 setAudioSession();
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-function speakFrom(idx, offset = 0, noVoice = false) {
-  if (!synth) { toast('此瀏覽器不支援朗讀'); return; }
-  const token = ++spToken; synth.cancel(); if (IOS) keepAudioStart();
-  spIndex = idx; spOffset = offset; spPos = offset; session = true; speaking = true;
-  const text = cur.paras[idx]; const [ss, se] = [offset, text.length]; hlRange = [idx, ss, se];
-  ensureVisible(); paintSpeech(); setIndex(idx); updateChrome();
-  const u = new SpeechSynthesisUtterance(text.slice(offset)); const v = noVoice ? null : pickVoice();
+/** 進入第 i 段（從第 o 個字起）：更新目前位置、反白與畫面 */
+function enterPara(i, o) {
+  spIndex = i; spOffset = o; spPos = o; hlRange = [i, o, cur.paras[i].length];
+  ensureVisible(); paintSpeech(); setIndex(i); updateChrome();
+}
+/** 建立某一段的朗讀 utterance。q 是這一輪朗讀的共用狀態（q.q = 已排進佇列的最後一段） */
+function makeUtt(i, o, token, noVoice, q) {
+  const text = cur.paras[i];
+  const u = new SpeechSynthesisUtterance(text.slice(o)); const v = noVoice ? null : pickVoice();
   if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'zh-TW';
   u.rate = ttsRate(settings.rate);
-  let started = false;
-  u.onstart = () => { started = true; ensureVisible(); };
+  u.onstart = () => {
+    if (token !== spToken) return;
+    q.started = true;
+    if (spIndex !== i || spOffset !== o) enterPara(i, o); else ensureVisible();
+    enqueueNext(i + 1, token, noVoice, q);   // 這段開始唸時，先把下一段排進佇列，換段才不會有空檔
+  };
   u.onboundary = e => {
     if (token !== spToken || e.name === 'sentence') return;
-    const abs = offset + e.charIndex; const [a, b] = sentenceAround(text, abs);
-    spOffset = a; spPos = abs; hlRange = [idx, a, Math.max(b, abs + 1)]; paintSpeech(); ensureVisible();
+    const abs = o + e.charIndex; const [a, b] = sentenceAround(text, abs);
+    spOffset = a; spPos = abs; hlRange = [i, a, Math.max(b, abs + 1)]; paintSpeech(); ensureVisible();
   };
   u.onend = () => {
     if (token !== spToken) return;
-    if (idx + 1 >= cur.paras.length) { finishBook(); return; }
-    speakFrom(idx + 1, 0, noVoice);
+    if (i + 1 >= cur.paras.length) { finishBook(); return; }
+    if (q.q <= i) speakFrom(i + 1, 0, noVoice);   // 沒有預先排好才重新開始（保險）
   };
   u.onerror = e => {
     if (token !== spToken) return; if (e.error === 'canceled' || e.error === 'interrupted') return;
-    if (!noVoice && v) { speakFrom(idx, offset, true); return; } // 指定的語音失敗 → 改用系統預設再試
+    if (!noVoice && v) { speakFrom(i, o, true); return; } // 指定的語音失敗 → 改用系統預設再試
     speaking = false; updateChrome(); toast('朗讀失敗：' + (e.error || '未知錯誤'));
   };
+  return u;
+}
+function enqueueNext(i, token, noVoice, q) {
+  while (i < cur.paras.length && !cur.paras[i].trim()) i++;   // 跳過空段落
+  if (token !== spToken || i >= cur.paras.length || q.q >= i) return;
+  q.q = i; synth.speak(makeUtt(i, 0, token, noVoice, q));
+}
+function speakFrom(idx, offset = 0, noVoice = false) {
+  if (!synth) { toast('此瀏覽器不支援朗讀'); return; }
+  const token = ++spToken; synth.cancel(); if (IOS) keepAudioStart();
+  session = true; speaking = true; enterPara(idx, offset);
+  const q = { q: idx, started: false };
+  const u = makeUtt(idx, offset, token, noVoice, q);
   const go = () => {
     if (token !== spToken) return;
     synth.speak(u);
     if (synth.paused) synth.resume();
-    setTimeout(() => { if (token === spToken && !started && speaking) toast(IOS ? '沒有聲音？請關閉靜音開關、調高音量' : '沒有聲音？請確認手機媒體音量，以及系統已安裝中文語音'); }, 3500);
+    enqueueNext(idx + 1, token, noVoice, q);
+    setTimeout(() => { if (token === spToken && !q.started && speaking) toast(IOS ? '沒有聲音？請關閉靜音開關、調高音量' : '沒有聲音？請確認手機媒體音量，以及系統已安裝中文語音'); }, 3500);
   };
   // iOS 必須在點擊當下同步 speak；Android Chrome 在 cancel() 後立刻 speak() 會被吞掉，所以稍等
   if (IOS) go(); else setTimeout(go, 80);
