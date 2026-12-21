@@ -322,7 +322,10 @@ function buildSettings(inReader) {
     u.onend = () => { lines.push('結束 +' + (Date.now() - t0) + 'ms'); show(); keepAudioStop(); };
     u.onerror = e => { lines.push('錯誤：' + e.error); show(); keepAudioStop(); };
     synth.speak(u); lines.push('已送出（speaking=' + synth.speaking + '）'); show();
-    setTimeout(() => { if (!lines.some(l => l.startsWith('開始'))) { lines.push('3 秒內沒有開始'); show(); } }, 3000);
+    setTimeout(() => {
+      if (!lines.some(l => l.startsWith('開始'))) lines.push('3 秒內沒有開始');
+      lines.push('audioSession=' + (navigator.audioSession ? navigator.audioSession.type : '不支援') + '；無聲音訊=' + (keepAudio && !keepAudio.paused ? '播放中' : '未播放')); show();
+    }, 3000);
   } }); diagBtn.innerHTML = '<span class="grow">朗讀測試（沒有聲音時使用）</span>';
   const bk = el('div', { class: 'sec' }, el('h3', { text: '備份' }));
   const e1 = el('button', { class: 'item', onclick: exportBackup }); e1.innerHTML = icon('up').replace('<svg', '<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"') + '<span class="grow">匯出全部書與進度</span>';
@@ -701,7 +704,14 @@ let voiceList = [];
 function voices() { if (synth) voiceList = synth.getVoices(); return voiceList.filter(v => /^(zh|cmn|yue)/i.test(v.lang)); }
 if (synth) synth.onvoiceschanged = () => voices();
 let spIndex = 0, spOffset = 0, spPos = 0, spToken = 0, sleepMinutes = 0, sleepTimer = null;   // spPos：目前唸到的字（段內位置）
-function setRate(v) { settings.rate = Math.round(v * 10) / 10; saveSettings(); updateChrome(); if (speaking) { const o = spOffset; speakFrom(spIndex, o); } }
+let rateTimer = 0;
+function setRate(v) {
+  settings.rate = Math.round(v * 10) / 10; saveSettings(); updateChrome();
+  clearTimeout(rateTimer);   // 拖動滑桿時不要每一格都重啟朗讀，停手 0.3 秒後再套用
+  if (speaking) rateTimer = setTimeout(() => { if (speaking) speakFrom(spIndex, spOffset); }, 300);
+}
+/** iPhone 的 Safari 把網頁 rate 1→10 才對應到系統「正常→最快」，1~2 幾乎聽不出差別；大於 1 的部分放大換算 */
+function ttsRate(s) { return IOS && s > 1 ? 1 + 4.5 * (s - 1) : s; }
 $('#speed').oninput = e => setRate(+e.target.value);
 function setSleep(m) { sleepMinutes = m; clearTimeout(sleepTimer); if (m) sleepTimer = setTimeout(() => { if (session) { pauseSpeech(); toast('定時時間到，已暫停朗讀'); updateChrome(); } sleepMinutes = 0; }, m * 60000); }
 
@@ -757,22 +767,29 @@ document.addEventListener('visibilitychange', () => {
 });
 function pickVoice() { const v = voices(); return v.find(x => x.voiceURI === settings.voice) || v.find(x => /zh-TW|zh-HK/i.test(x.lang)) || v[0] || null; }
 /* iOS：網頁朗讀會被靜音開關擋住；同時播放一段無聲音訊，可讓系統改用「播放」音訊模式 */
-let keepAudio = null;
+let keepAudio = null, keepTimer = 0;
+/** Safari 16.4+：宣告為「媒體播放」，不受側邊靜音開關影響。越早設定越好（不必等到開始朗讀那一刻） */
+function setAudioSession() { try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {} }
 function keepAudioStart() {
-  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}   // Safari 16.4+：宣告為媒體播放，不受靜音開關影響
+  clearTimeout(keepTimer); setAudioSession();
   try {
     if (!keepAudio) {
-      const sr = 8000, n = sr, buf = new ArrayBuffer(44 + n), v = new DataView(buf);
+      // 16-bit、振幅 ±1 的極微弱訊號（約 -90dB，聽不到）；純靜音(全 0 / 全 128)可能不被系統視為「正在播放」
+      const sr = 22050, n = sr * 2, buf = new ArrayBuffer(44 + n), v = new DataView(buf);
       const w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
       w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-      v.setUint32(24, sr, true); v.setUint32(28, sr, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
-      for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
-      keepAudio = new Audio(URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }))); keepAudio.loop = true;
+      v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n, true);
+      for (let i = 0; i < sr; i++) v.setInt16(44 + i * 2, i % 2 ? 1 : -1, true);
+      keepAudio = new Audio(); keepAudio.src = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+      keepAudio.loop = true; keepAudio.volume = 1; keepAudio.preload = 'auto'; keepAudio.setAttribute('playsinline', '');
     }
-    const p = keepAudio.play(); if (p && p.catch) p.catch(() => {});
+    if (keepAudio.paused) { const p = keepAudio.play(); if (p && p.catch) p.catch(() => {}); }
   } catch (e) {}
 }
-function keepAudioStop() { try { if (keepAudio) keepAudio.pause(); } catch (e) {} }
+function keepAudioStop() { clearTimeout(keepTimer); try { if (keepAudio) keepAudio.pause(); } catch (e) {} }
+/** 暫停時先不關掉無聲音訊（馬上繼續時不必重新啟動、不會又被靜音開關擋住）；暫停超過 60 秒才真正關閉 */
+function keepAudioLater() { clearTimeout(keepTimer); keepTimer = setTimeout(keepAudioStop, 60000); }
+setAudioSession();
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 function speakFrom(idx, offset = 0, noVoice = false) {
   if (!synth) { toast('此瀏覽器不支援朗讀'); return; }
@@ -782,7 +799,7 @@ function speakFrom(idx, offset = 0, noVoice = false) {
   ensureVisible(); paintSpeech(); setIndex(idx); updateChrome();
   const u = new SpeechSynthesisUtterance(text.slice(offset)); const v = noVoice ? null : pickVoice();
   if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'zh-TW';
-  u.rate = settings.rate;
+  u.rate = ttsRate(settings.rate);
   let started = false;
   u.onstart = () => { started = true; ensureVisible(); };
   u.onboundary = e => {
@@ -822,7 +839,7 @@ function startFromView() {
   startSpeech(cur.index, 0);
 }
 function pauseSpeech() {
-  keepAudioStop(); spToken++; if (synth) synth.cancel(); speaking = false;
+  keepAudioLater(); spToken++; if (synth) synth.cancel(); speaking = false;
   const text = cur.paras[spIndex] || ''; const [a, b] = sentenceAround(text, spOffset); hlRange = [spIndex, a, b]; spOffset = a; paintSpeech();
 }
 function resumeSpeech() { showBars = false; speakFrom(spIndex, spOffset); }
