@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 'v17';   // 每次改版要和 sw.js 的 CACHE 版號一起更新
+const APP_VERSION = 'v16.0.1';   // 每次改版要和 sw.js 的 CACHE 版號一起更新
 /* ========== 小工具 ========== */
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => {
