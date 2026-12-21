@@ -1,4 +1,5 @@
 'use strict';
+const APP_VERSION = 'v16';   // 每次改版要和 sw.js 的 CACHE 版號一起更新
 /* ========== 小工具 ========== */
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => {
@@ -332,6 +333,7 @@ function buildSettings(inReader) {
   const e2 = el('button', { class: 'item', onclick: pickFiles }); e2.innerHTML = icon('down').replace('<svg', '<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"') + '<span class="grow">從備份還原</span>';
   bk.append(e1, e2, el('div', { class: 'note', text: '備份檔可與 iPhone 版「靜讀」互通。' })); nodes.push(bk);
   nodes.push(el('div', { class: 'sec' }, el('h3', { text: '診斷' }), diagBtn, diagOut));
+  nodes.push(el('div', { class: 'note', style: 'text-align:center;opacity:.6;padding:12px 0 4px', text: '靜讀 網頁版 ' + APP_VERSION }));
   return nodes;
 }
 
