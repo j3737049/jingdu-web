@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 'v16';   // 每次改版要和 sw.js 的 CACHE 版號一起更新
+const APP_VERSION = 'v17';   // 每次改版要和 sw.js 的 CACHE 版號一起更新
 /* ========== 小工具 ========== */
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => {
@@ -712,8 +712,8 @@ function setRate(v) {
   clearTimeout(rateTimer);   // 拖動滑桿時不要每一格都重啟朗讀，停手 0.3 秒後再套用
   if (speaking) rateTimer = setTimeout(() => { if (speaking) speakFrom(spIndex, spOffset); }, 300);
 }
-/** iPhone 的 Safari 把網頁 rate 1→10 才對應到系統「正常→最快」，1~2 幾乎聽不出差別；大於 1 的部分放大換算 */
-function ttsRate(s) { return IOS && s > 1 ? 1 + 4.5 * (s - 1) : s; }
+/** 實測 iPhone 對 rate 很敏感（放大換算後 1.2x 就變很快且斷斷續續），所以直接使用滑桿值，不做額外換算 */
+function ttsRate(s) { return s; }
 $('#speed').oninput = e => setRate(+e.target.value);
 function setSleep(m) { sleepMinutes = m; clearTimeout(sleepTimer); if (m) sleepTimer = setTimeout(() => { if (session) { pauseSpeech(); toast('定時時間到，已暫停朗讀'); updateChrome(); } sleepMinutes = 0; }, m * 60000); }
 
