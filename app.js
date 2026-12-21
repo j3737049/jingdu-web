@@ -415,11 +415,11 @@ function relayout() {
     c.style.columnWidth = c.clientWidth + 'px'; c.style.height = c.parentElement.clientHeight - 64 + 'px';
     c.style.setProperty('--px', Math.max(18, Math.floor((c.clientWidth - 760) / 2)) + 'px');
     winStart = Math.max(0, cur.index - 40); winEnd = Math.min(cur.paras.length, winStart + WIN + 40);
-    c.innerHTML = paraHTML(0, winStart, winEnd); requestAnimationFrame(() => { gotoPara(cur.index, true, true); updateChrome(); });
+    c.innerHTML = paraHTML(0, winStart, winEnd); requestAnimationFrame(() => { gotoPara(cur.index, true, true); updateChrome(); ensureVisible(); });
   } else {
     c.style.columnWidth = ''; c.style.height = '';
     c.innerHTML = paraHTML(0, 0, cur.paras.length);
-    requestAnimationFrame(() => { scrollToPara(cur.index); requestAnimationFrame(() => { scrollToPara(cur.index); c.onscroll = onScroll; }); });
+    requestAnimationFrame(() => { scrollToPara(cur.index); requestAnimationFrame(() => { scrollToPara(cur.index); c.onscroll = onScroll; ensureVisible(); }); });
     updateChrome();
   }
   paintSpeech();
@@ -519,7 +519,7 @@ function moveCursorTo(y) {
   const yy = Math.max(cr.top + 8, Math.min(cr.bottom - 8, y));
   const hit = caretAt(drag.baseX, yy); if (!hit) return;
   const text = cur.paras[hit.idx]; const [a, b] = sentenceAround(text, hit.off);
-  spIndex = hit.idx; spOffset = a; hlRange = [hit.idx, a, b]; paintSpeech(); setIndex(hit.idx, false);
+  spIndex = hit.idx; spOffset = a; spPos = a; hlRange = [hit.idx, a, b]; paintSpeech(); setIndex(hit.idx, false);
 }
 $('#content').addEventListener('pointerdown', e => {
   if (!session || e.button !== 0) return;
@@ -576,6 +576,7 @@ function reflow() {
     c.style.setProperty('--px', Math.max(18, Math.floor((c.clientWidth - 760) / 2)) + 'px');
     gotoPara(cur.index, true, true);
   } else scrollToPara(cur.index);
+  ensureVisible();   // 朗讀中（或暫停中）重排後，游標所在的字要仍在畫面上
 }
 let rzLast = 0, rzTimer;
 addEventListener('resize', () => {
@@ -697,7 +698,7 @@ const synth = window.speechSynthesis;
 let voiceList = [];
 function voices() { if (synth) voiceList = synth.getVoices(); return voiceList.filter(v => /^(zh|cmn|yue)/i.test(v.lang)); }
 if (synth) synth.onvoiceschanged = () => voices();
-let spIndex = 0, spOffset = 0, spToken = 0, sleepMinutes = 0, sleepTimer = null;
+let spIndex = 0, spOffset = 0, spPos = 0, spToken = 0, sleepMinutes = 0, sleepTimer = null;   // spPos：目前唸到的字（段內位置）
 function setRate(v) { settings.rate = Math.round(v * 10) / 10; saveSettings(); updateChrome(); if (speaking) { const o = spOffset; speakFrom(spIndex, o); } }
 $('#speed').oninput = e => setRate(+e.target.value);
 function setSleep(m) { sleepMinutes = m; clearTimeout(sleepTimer); if (m) sleepTimer = setTimeout(() => { if (session) { pauseSpeech(); toast('定時時間到，已暫停朗讀'); updateChrome(); } sleepMinutes = 0; }, m * 60000); }
@@ -718,23 +719,36 @@ function paintSpeech() {
     const r = new Range(), len = p.firstChild.length;
     r.setStart(p.firstChild, Math.min(hlRange[1], len)); r.setEnd(p.firstChild, Math.min(hlRange[2], len));
     CSS.highlights.set('tts', new Highlight(r));
-    if (speaking && settings.mode === 'paged') {
-      const c = content(), rc = r.getBoundingClientRect(), cr = c.getBoundingClientRect();
-      if (rc.left >= cr.right - 4 && rc.width) { turn(1); } 
-    }
   }
 }
-function followSpeech() {
-  const p = pEl(spIndex); const c = content();
-  if (!p) { if (settings.mode === 'paged') gotoPara(spIndex, true); return; }
+/** 目前唸到的那個字（段落 spIndex 的第 spPos 個字）在畫面上的矩形；取不到就用整段的矩形 */
+function speechRect() {
+  const p = pEl(spIndex); if (!p) return null;
+  const t = p.firstChild;
+  if (t && t.nodeType === 3 && t.length) {
+    const a = Math.min(spPos, t.length - 1), r = new Range(); r.setStart(t, a); r.setEnd(t, a + 1);
+    const rs = r.getClientRects(); if (rs.length) return rs[0];
+  }
+  return p.getBoundingClientRect();
+}
+/** 確認「現在唸的字」真的在畫面上：翻頁模式要在目前這一頁，上下滑動模式要在可視範圍內；不在就直接修正。回傳是否有調整。 */
+function ensureVisible() {
+  if (!session || drag.on || $('#reader').hidden) return false;
+  const c = content();
+  if (!pEl(spIndex)) { if (settings.mode !== 'paged') return false; gotoPara(spIndex, true, true); if (!pEl(spIndex)) return false; }
+  const r = speechRect(); if (!r) return false;
+  const cr = c.getBoundingClientRect(); let moved = false;
   if (settings.mode === 'paged') {
-    const W = pageW(); if (p.offsetLeft < c.scrollLeft || p.offsetLeft >= c.scrollLeft + W) { c.scrollLeft = Math.floor(p.offsetLeft / W) * W; pagedSync(); }
-  } else {
-    const r = p.getBoundingClientRect(), cr = c.getBoundingClientRect();
-    if (r.top < cr.top || r.top > cr.bottom - 120) { c.scrollTop += r.top - cr.top - cr.height * 0.2; }
-    setIndex(spIndex);
+    const W = pageW(), x = r.left - cr.left + c.scrollLeft, target = Math.max(0, Math.floor((x + 1) / W)) * W;
+    if (Math.abs(c.scrollLeft - target) > 1) { c.scrollLeft = target; moved = true; }
+  } else if (r.top < cr.top + 4 || r.bottom > cr.bottom - 60) {
+    c.scrollTop += r.top - cr.top - cr.height * 0.25; moved = true;
   }
+  if (moved) { paintSpeech(); setIndex(spIndex); }
+  return moved;
 }
+setInterval(() => { if (speaking) ensureVisible(); }, 1000);                       // 保險：每秒檢查一次
+document.addEventListener('visibilitychange', () => { if (!document.hidden) ensureVisible(); });
 function pickVoice() { const v = voices(); return v.find(x => x.voiceURI === settings.voice) || v.find(x => /zh-TW|zh-HK/i.test(x.lang)) || v[0] || null; }
 /* iOS：網頁朗讀會被靜音開關擋住；同時播放一段無聲音訊，可讓系統改用「播放」音訊模式 */
 let keepAudio = null;
@@ -756,18 +770,18 @@ const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform ==
 function speakFrom(idx, offset = 0, noVoice = false) {
   if (!synth) { toast('此瀏覽器不支援朗讀'); return; }
   const token = ++spToken; synth.cancel(); if (IOS) keepAudioStart();
-  spIndex = idx; spOffset = offset; session = true; speaking = true;
+  spIndex = idx; spOffset = offset; spPos = offset; session = true; speaking = true;
   const text = cur.paras[idx]; const [ss, se] = [offset, text.length]; hlRange = [idx, ss, se];
-  followSpeech(); paintSpeech(); setIndex(idx); updateChrome();
+  ensureVisible(); paintSpeech(); setIndex(idx); updateChrome();
   const u = new SpeechSynthesisUtterance(text.slice(offset)); const v = noVoice ? null : pickVoice();
   if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'zh-TW';
   u.rate = settings.rate;
   let started = false;
-  u.onstart = () => { started = true; };
+  u.onstart = () => { started = true; ensureVisible(); };
   u.onboundary = e => {
     if (token !== spToken || e.name === 'sentence') return;
     const abs = offset + e.charIndex; const [a, b] = sentenceAround(text, abs);
-    spOffset = a; hlRange = [idx, a, Math.max(b, abs + 1)]; paintSpeech();
+    spOffset = a; spPos = abs; hlRange = [idx, a, Math.max(b, abs + 1)]; paintSpeech(); ensureVisible();
   };
   u.onend = () => {
     if (token !== spToken) return;
