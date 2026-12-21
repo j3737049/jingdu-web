@@ -759,6 +759,7 @@ function pickVoice() { const v = voices(); return v.find(x => x.voiceURI === set
 /* iOS：網頁朗讀會被靜音開關擋住；同時播放一段無聲音訊，可讓系統改用「播放」音訊模式 */
 let keepAudio = null;
 function keepAudioStart() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}   // Safari 16.4+：宣告為媒體播放，不受靜音開關影響
   try {
     if (!keepAudio) {
       const sr = 8000, n = sr, buf = new ArrayBuffer(44 + n), v = new DataView(buf);
