@@ -537,7 +537,7 @@ addEventListener('pointermove', e => {
     showBars = true; updateChrome();
   }
   const c = content(), cr = c.getBoundingClientRect();
-  let y = drag.baseY + dy;
+  let y = drag.baseY + dy * 1.3;   // 與 App 相同：反白移動 = 手指移動的 1.3 倍
   if (settings.mode === 'paged') {
     const now = Date.now();
     if (now - drag.lastTurn > 450) {
@@ -556,10 +556,12 @@ addEventListener('pointerup', () => {
 });
 addEventListener('pointercancel', () => { drag.down = false; drag.on = false; });
 function toggleBars() { showBars = !showBars; updateChrome(); }
+let pendingResume = 0;
 function handleTap() {
   if (speaking) { pauseSpeech(); showBars = true; lastPauseTap = Date.now(); }
+  else if (pendingResume) { clearTimeout(pendingResume); pendingResume = 0; endSpeech(); }   // 暫停中連點兩下：結束朗讀
   else if (Date.now() - lastPauseTap < 400) endSpeech();
-  else resumeSpeech();
+  else pendingResume = setTimeout(() => { pendingResume = 0; if (session && !speaking) { resumeSpeech(); updateChrome(); } }, 500);   // 點一下：等 0.5 秒沒有第二下才繼續
   updateChrome();
 }
 $('#progress').oninput = e => {
@@ -748,7 +750,11 @@ function ensureVisible() {
   return moved;
 }
 setInterval(() => { if (speaking) ensureVisible(); }, 1000);                       // 保險：每秒檢查一次
-document.addEventListener('visibilitychange', () => { if (!document.hidden) ensureVisible(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  ensureVisible();   // 從外部回來：版面可能還在重排、朗讀還在往前走，稍後再確認兩次位置
+  setTimeout(() => { if (session) ensureVisible(); }, 600); setTimeout(() => { if (session) ensureVisible(); }, 1500);
+});
 function pickVoice() { const v = voices(); return v.find(x => x.voiceURI === settings.voice) || v.find(x => /zh-TW|zh-HK/i.test(x.lang)) || v[0] || null; }
 /* iOS：網頁朗讀會被靜音開關擋住；同時播放一段無聲音訊，可讓系統改用「播放」音訊模式 */
 let keepAudio = null;
