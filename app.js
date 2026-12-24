@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = 'v16.0.3';   // 每次改版要和 sw.js 的 CACHE 版號一起更新
+const APP_VERSION = 'v16.0.4';   // 每次改版要和 sw.js 的 CACHE 版號一起更新
 /* ========== 小工具 ========== */
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => {
@@ -770,6 +770,7 @@ function ensureVisible() {
 setInterval(() => { if (speaking) ensureVisible(); }, 1000);                       // 保險：每秒檢查一次
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
+  reflow();          // 回到畫面時整頁重新排版，避免停在離開前的舊內容
   ensureVisible();   // 從外部回來：版面可能還在重排、朗讀還在往前走，稍後再確認兩次位置
   setTimeout(() => { if (session) ensureVisible(); }, 600); setTimeout(() => { if (session) ensureVisible(); }, 1500);
 });
